@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HTMLブロックラボ</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Noto Sans JP",sans-serif;background:#f3f5f8;color:#20242b}
+header{height:64px;background:#20242b;color:#fff;display:flex;align-items:center;gap:10px;padding:0 16px}
+header h1{font-size:20px;margin:0}
+header span{font-size:12px;color:#c9ced7}
+button{border:0;border-radius:8px;padding:9px 13px;font-weight:700;cursor:pointer}
+#run{margin-left:auto;background:#27b46b;color:#fff}
+#reset{background:#e9edf2}
+.app{display:grid;grid-template-columns:230px 1fr 390px;height:calc(100vh - 64px)}
+.sidebar,.right{background:#fff;padding:14px;overflow:auto}
+.sidebar{border-right:1px solid #d9dee7}
+.right{border-left:1px solid #d9dee7}
+h2{font-size:15px;margin:5px 0 10px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.tab{background:#edf0f4}.tab.active{background:#dce7ff}
+.palette{display:flex;flex-direction:column;gap:8px}
+.palette-block{color:#fff;border-radius:10px;padding:11px 12px;font-size:13px;font-weight:700;cursor:grab;box-shadow:0 2px 0 rgba(0,0,0,.15)}
+.html{background:#3b82f6}.css{background:#8b5cf6}.js{background:#ef7047}
+.workspace{padding:14px;overflow:auto}
+#canvas{min-height:calc(100% - 45px);background:#fff;border:2px dashed #cbd2dd;border-radius:12px;padding:14px}
+#canvas.dragover{background:#eef5ff;border-color:#3b82f6}
+.empty{text-align:center;color:#8992a3;padding:50px 10px}
+.program-block{display:flex;align-items:center;gap:6px;margin:7px 0}
+.program-block .visual{flex:1;color:#fff;border-radius:10px;padding:10px 12px;font-weight:700}
+.visual input{border:0;border-radius:5px;padding:5px;width:min(55%,220px);font:inherit}
+.small{background:#edf0f4;color:#444;padding:5px 8px}
+.panel{margin-bottom:15px}
+.panel-title{display:flex;align-items:center;justify-content:space-between}
+iframe{width:100%;height:270px;border:1px solid #d9dee7;border-radius:10px;background:#fff}
+pre{margin:0;background:#15191f;color:#e7edf5;padding:12px;border-radius:10px;min-height:200px;max-height:360px;overflow:auto;font:12px/1.6 Consolas,monospace}
+.lesson{background:#f7f8fa;border:1px solid #d9dee7;padding:12px;border-radius:10px;font-size:13px;line-height:1.7}
+@media(max-width:1050px){.app{grid-template-columns:190px 1fr}.right{grid-column:1/-1;height:390px}.workspace{height:55vh}}
+</style>
+</head>
+<body>
+
+<header>
+<h1>🧩 HTMLブロックラボ</h1>
+<span>ブロックでHTML・CSS・JavaScriptを学ぼう</span>
+<button id="reset">リセット</button>
+<button id="run">▶ 実行</button>
+</header>
+
+<div class="app">
+
+<aside class="sidebar">
+<h2>ブロック</h2>
+<div class="tabs">
+<button class="tab active" data-kind="html">HTML</button>
+<button class="tab" data-kind="css">CSS</button>
+<button class="tab" data-kind="js">JavaScript</button>
+<button class="tab" data-kind="lesson">学習</button>
+</div>
+<div id="palette"></div>
+<div id="lesson" class="lesson" hidden>
+<b>📚 HTMLを学ぼう</b>
+<p>HTMLはWebページの内容を作る言語です。</p>
+<p><code>&lt;h1&gt;</code> は見出し、<code>&lt;p&gt;</code> は文章を作ります。</p>
+<p>左のブロックをクリックすると、中央に追加されます。右側では実際のページとコードを確認できます。</p>
+</div>
+</aside>
+
+<main class="workspace">
+<h2>🧱 ブロックを組み立てよう</h2>
+<div id="canvas">
+<div class="empty" id="empty">左のブロックをクリック、またはここへドラッグ！</div>
+</div>
+</main>
+
+<aside class="right">
+<div class="panel">
+<div class="panel-title"><h2>🌐 プレビュー</h2></div>
+<iframe id="preview" title="プレビュー"></iframe>
+</div>
+<div class="panel">
+<div class="panel-title"><h2>💻 生成されたHTML</h2><button id="copy">コピー</button></div>
+<pre id="code"></pre>
+</div>
+</aside>
+
+</div>
+
+<script>
+"use strict";
+
+const definitions = {
+ html: [
+  {label:"見出しを追加", type:"h1", text:"こんにちは！"},
+  {label:"文章を追加", type:"p", text:"これは私のWebページです。"},
+  {label:"ボタンを追加", type:"button", text:"クリック！"},
+  {label:"画像を追加", type:"img", url:"https://picsum.photos/400/200"},
+  {label:"区切り線を追加", type:"hr"}
+ ],
+ css: [
+  {label:"文字を青くする", type:"css", code:"body { color: blue; }"},
+  {label:"背景を変更する", type:"css", code:"body { background: #eef5ff; }"},
+  {label:"中央寄せにする", type:"css", code:"body { text-align: center; }"}
+ ],
+ js: [
+  {label:"ボタンを押したらメッセージ", type:"js", code:"document.querySelector('button')?.addEventListener('click', () => alert('こんにちは！'));"} 
+ ]
+};
+
+let currentKind = "html";
+
+const palette = document.getElementById("palette");
+const canvas = document.getElementById("canvas");
+const empty = document.getElementById("empty");
+const preview = document.getElementById("preview");
+const code = document.getElementById("code");
+const lesson = document.getElementById("lesson");
+
+function escapeText(value){
+ return String(value)
+  .replace(/&/g,"&amp;")
+  .replace(/</g,"&lt;")
+  .replace(/>/g,"&gt;");
+}
+
+function escapeAttr(value){
+ return String(value)
+  .replace(/&/g,"&amp;")
+  .replace(/"/g,"&quot;")
+  .replace(/</g,"&lt;")
+  .replace(/>/g,"&gt;");
+}
+
+function renderPalette(){
+ palette.innerHTML="";
+ definitions[currentKind].forEach((def,index)=>{
+  const el=document.createElement("div");
+  el.className="palette-block "+currentKind;
+  el.textContent=def.label;
+  el.draggable=true;
+
+  el.addEventListener("click",()=>addBlock({...def}));
+
+  el.addEventListener("dragstart",(e)=>{
+   e.dataTransfer.setData("text/plain",JSON.stringify({
+    kind:currentKind,index:index
+   }));
+  });
+
+  palette.appendChild(el);
+ });
+}
+
+function addBlock(data){
+ empty.hidden=true;
+
+ const row=document.createElement("div");
+ row.className="program-block";
+
+ const visual=document.createElement("div");
+ visual.className="visual "+(data.type==="css"?"css":data.type==="js"?"js":"html");
+
+ const input=document.createElement("input");
+
+ if(data.type==="h1"){
+  visual.append("見出し：");
+  input.value=data.text;
+  visual.appendChild(input);
+ }else if(data.type==="p"){
+  visual.append("文章：");
+  input.value=data.text;
+  visual.appendChild(input);
+ }else if(data.type==="button"){
+  visual.append("ボタン：");
+  input.value=data.text;
+  visual.appendChild(input);
+ }else if(data.type==="img"){
+  visual.append("画像URL：");
+  input.value=data.url;
+  visual.appendChild(input);
+ }else{
+  visual.textContent=data.label || data.code || "ブロック";
+ }
+
+ if(input.parentNode){
+  input.addEventListener("input",()=>{
+   if(data.type==="img") data.url=input.value;
+   else data.text=input.value;
+   update();
+  });
+ }
+
+ const up=document.createElement("button");
+ up.className="small";
+ up.textContent="↑";
+ up.title="上へ";
+ up.onclick=()=>{
+  const prev=row.previousElementSibling;
+  if(prev && prev.classList.contains("program-block")){
+   canvas.insertBefore(row,prev);
+   update();
+  }
+ };
+
+ const down=document.createElement("button");
+ down.className="small";
+ down.textContent="↓";
+ down.title="下へ";
+ down.onclick=()=>{
+  const next=row.nextElementSibling;
+  if(next && next.classList.contains("program-block")){
+   canvas.insertBefore(next,row);
+   update();
+  }
+ };
+
+ const remove=document.createElement("button");
+ remove.className="small";
+ remove.textContent="×";
+ remove.title="削除";
+ remove.onclick=()=>{
+  row.remove();
+  if(!canvas.querySelector(".program-block")) empty.hidden=false;
+  update();
+ };
+
+ row.append(visual,up,down,remove);
+ row._data=data;
+ canvas.appendChild(row);
+ update();
+}
+
+function getBlocks(){
+ return [...canvas.querySelectorAll(".program-block")].map(row=>row._data);
+}
+
+function buildHTML(){
+ const items=getBlocks();
+ let body="";
+ let css="";
+ let js="";
+
+ for(const item of items){
+  if(item.type==="h1") body += `<h1>${escapeText(item.text)}</h1>\n`;
+  else if(item.type==="p") body += `<p>${escapeText(item.text)}</p>\n`;
+  else if(item.type==="button") body += `<button>${escapeText(item.text)}</button>\n`;
+  else if(item.type==="img") body += `<img src="${escapeAttr(item.url)}" alt="画像">\n`;
+  else if(item.type==="hr") body += `<hr>\n`;
+  else if(item.type==="css") css += item.code+"\n";
+  else if(item.type==="js") js += item.code+"\n";
+ }
+
+ return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>私のWebページ</title>
+<style>
+body{font-family:system-ui,sans-serif;padding:30px}
+img{max-width:100%;height:auto}
+button{padding:10px 18px;border:0;border-radius:8px;cursor:pointer}
+${css}
+</style>
+</head>
+<body>
+${body}
+<script>
+${js}
+<\/script>
+</body>
+</html>`;
+}
+
+function update(){
+ const result=buildHTML();
+ code.textContent=result;
+ preview.srcdoc=result;
+}
+
+document.querySelectorAll(".tab").forEach(tab=>{
+ tab.addEventListener("click",()=>{
+  document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
+  tab.classList.add("active");
+  currentKind=tab.dataset.kind;
+
+  if(currentKind==="lesson"){
+   palette.hidden=true;
+   lesson.hidden=false;
+  }else{
+   palette.hidden=false;
+   lesson.hidden=true;
+   renderPalette();
+  }
+ });
+});
+
+canvas.addEventListener("dragover",(e)=>{
+ e.preventDefault();
+ canvas.classList.add("dragover");
+});
+
+canvas.addEventListener("dragleave",()=>{
+ canvas.classList.remove("dragover");
+});
+
+canvas.addEventListener("drop",(e)=>{
+ e.preventDefault();
+ canvas.classList.remove("dragover");
+
+ try{
+  const data=JSON.parse(e.dataTransfer.getData("text/plain"));
+  const def=definitions[data.kind]?.[data.index];
+  if(def) addBlock({...def});
+ }catch(err){
+  console.error(err);
+ }
+});
+
+document.getElementById("run").addEventListener("click",update);
+
+document.getElementById("reset").addEventListener("click",()=>{
+ canvas.querySelectorAll(".program-block").forEach(x=>x.remove());
+ empty.hidden=false;
+ update();
+});
+
+document.getElementById("copy").addEventListener("click",async()=>{
+ try{
+  await navigator.clipboard.writeText(code.textContent);
+  const btn=document.getElementById("copy");
+  btn.textContent="コピーしました！";
+  setTimeout(()=>btn.textContent="コピー",1200);
+ }catch{
+  alert("コピーできませんでした。");
+ }
+});
+
+renderPalette();
+update();
+</script>
+
+</body>
+</html>
